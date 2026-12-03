@@ -2,7 +2,7 @@
 #include <algorithm>
 using namespace std;
 
-// ===== [0] CODE A GỐC: struct + con trỏ, tạo bằng new, giải phóng bằng delete =====
+// ===== [0] Struct + con trỏ, tạo bằng new, giải phóng bằng delete =====
 struct Node {
     int key;
     Node *left = nullptr, *right = nullptr;
