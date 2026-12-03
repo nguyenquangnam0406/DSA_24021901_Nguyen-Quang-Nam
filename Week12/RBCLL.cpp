@@ -1,192 +1,104 @@
 #include <iostream>
-#include <algorithm>
 using namespace std;
-
-// ===== [0] CODE:struct + con trỏ, tạo bằng new, giải phóng bằng delete =====
+// [1] KHỞI TẠO + CÂN BẰNG (cây 2-3 kiểu "lá giữ dữ liệu").
 struct Node {
-    int key;
-    Node *left = nullptr, *right = nullptr;
-    bool red = true;  
-    int sz = 1;        
-    Node(int k) : key(k) {}
+    int v = 0, k = 0, sz = 1; 
+    Node* c[4];               
 };
 
-void clear(Node*& n) {         
+void upd(Node* n) { n->sz = 0; for (int j = 0; j < n->k; j++) n->sz += n->c[j]->sz; }
+
+// Gắn con x vào vị trí p của n. Nếu n thành 4 con thì TÁCH 2-2, trả về nửa phải (cho cha gắn tiếp).
+Node* add(Node* n, int p, Node* x) {
+    for (int j = n->k++; j > p; j--) n->c[j] = n->c[j - 1];
+    n->c[p] = x;
+    Node* r = nullptr;
+    if (n->k == 4) { r = new Node; r->k = 2; r->c[0] = n->c[2]; r->c[1] = n->c[3]; n->k = 2; upd(r); }
+    upd(n);
+    return r;
+}
+
+// Chèn v để nó có chỉ số i (0..size) trong cây con n. Đi xuống theo sz, tới cha của lá thì gắn lá mới;
+// nếu tràn thì tách và đẩy nửa phải lên trên.
+Node* ins(Node* n, int i, int v) {
+    int j = 0;
+    while (j < n->k - 1 && i > n->c[j]->sz) i -= n->c[j++]->sz;
+    if (!n->c[0]->k) return add(n, j + i, new Node{v});     // con là lá: i chỉ có thể là 0 (trước lá) hoặc 1 (sau lá)
+    Node* r = ins(n->c[j], i, v);
+    if (!r) { upd(n); return nullptr; }
+    return add(n, j + 1, r);
+}
+
+void insert(Node*& root, int i, int v) {                    // giữ kiểu Node*& của code A
+    if (!root) { root = new Node; add(root, 0, new Node{v}); return; }   // khởi tạo gốc
+    if (Node* r = ins(root, i, v)) { Node* t = new Node; add(t, 0, root); add(t, 1, r); root = t; } // gốc tách => cao thêm 1 tầng
+}
+
+// Con thứ j của n bị thiếu (còn 1 con). Lấy anh em kề nó (cặp a,a+1), gom con của 2 nút lại (3 hoặc 4 con):
+// 3 con => GỘP thành 1 nút (cha mất 1 con); 4 con => CHIA 2-2 (mượn con từ anh em).
+void fix(Node* n, int j) {
+    int a = j ? j - 1 : 0;
+    Node *l = n->c[a], *r = n->c[a + 1], *t[4]; int m = 0;
+    for (int x = 0; x < l->k; x++) t[m++] = l->c[x];
+    for (int x = 0; x < r->k; x++) t[m++] = r->c[x];
+    l->k = m == 3 ? 3 : 2;
+    for (int x = 0; x < l->k; x++) l->c[x] = t[x];
+    upd(l);
+    if (m == 3) { delete r; n->k--; for (int x = a + 1; x < n->k; x++) n->c[x] = n->c[x + 1]; }
+    else { r->k = 2; r->c[0] = t[2]; r->c[1] = t[3]; upd(r); }
+}
+
+// Xóa phần tử có chỉ số i: đi xuống theo sz, bỏ lá, rồi trên đường quay lên sửa nút nào bị thiếu con.
+void del(Node* n, int i) {
+    int j = 0;
+    while (i >= n->c[j]->sz) i -= n->c[j++]->sz;
+    if (!n->c[0]->k) { delete n->c[j]; for (n->k--; j < n->k; j++) n->c[j] = n->c[j + 1]; }
+    else { del(n->c[j], i); if (n->c[j]->k < 2) fix(n, j); }
+    upd(n);
+}
+
+void erase(Node*& root, int i) {
+    del(root, i);
+    if (!root->k) { delete root; root = nullptr; }                                   // hết phần tử
+    else if (root->k == 1 && root->c[0]->k) { Node* t = root; root = t->c[0]; delete t; } // gốc còn 1 con => thấp đi 1 tầng
+}
+
+int size(Node* r) { return r ? r->sz : 0; }
+
+// [2] chèn đầu: chỉ số 0 => luôn đi nhánh trái nhất.
+void pushFront(Node*& r, int v) { insert(r, 0, v); }
+// [3] chèn cuối: chỉ số = size => luôn đi nhánh phải nhất.
+void pushBack(Node*& r, int v) { insert(r, size(r), v); }
+// [4] chèn vị trí i: insert(r, i, v), mọi trường hợp đều dùng chung 1 hàm, tự cân bằng bằng tách nút.
+// [5] xóa đầu:
+void popFront(Node*& r) { erase(r, 0); }
+// [6] xóa cuối:
+void popBack(Node*& r) { erase(r, size(r) - 1); }
+// [7] xóa vị trí i: erase(r, i), tự cân bằng bằng gộp/chia nút.
+
+// [8] truy cập phần tử i: trừ dần sz của các con đứng trước để chọn nhánh, tới lá thì lấy v.
+int get(Node* n, int i) {
+    while (n->k) { int j = 0; while (i >= n->c[j]->sz) i -= n->c[j++]->sz; n = n->c[j]; }
+    return n->v;
+}
+
+// [9] duyệt xuôi (rev=0): các con từ trái sang phải. [10] duyệt ngược (rev=1): từ phải sang trái.
+void walk(Node* n, bool rev) {
     if (!n) return;
-    clear(n->left); clear(n->right);
-    delete n; n = nullptr;
+    if (!n->k) { cout << n->v << " "; return; }
+    for (int x = 0; x < n->k; x++) walk(n->c[rev ? n->k - 1 - x : x], rev);
 }
-
-// ===== [1] KHỞI TẠO + CÂN BẰNG ĐỎ ĐEN KINH ĐIỂN =====
-bool isRed(Node* n) { return n && n->red; }
-int  S(Node* n)     { return n ? n->sz : 0; }
-void upd(Node* n)   { n->sz = 1 + S(n->left) + S(n->right); }
-
-Node* rotL(Node* h) {           
-    Node* x = h->right;
-    h->right = x->left; x->left = h;
-    x->red = h->red; h->red = true;  
-    upd(h); upd(x);                 
-    return x;                  
-}
-Node* rotR(Node* h) {         
-    Node* x = h->left;
-    h->left = x->right; x->right = h;
-    x->red = h->red; h->red = true;
-    upd(h); upd(x);
-    return x;
-}
-Node* fixIns(Node* h) {            
-    upd(h);
-    if (isRed(h)) return h;                                     
-    Node *l = h->left, *r = h->right;
-    if (isRed(l) && (isRed(l->left) || isRed(l->right))) {        
-        if (isRed(r)) { l->red = r->red = false; h->red = true; return h; }   
-        if (isRed(l->right)) h->left = rotL(l);               
-        return rotR(h);                                         
-    }
-    if (isRed(r) && (isRed(r->left) || isRed(r->right))) {     
-        if (isRed(l)) { l->red = r->red = false; h->red = true; return h; }
-        if (isRed(r->left)) h->right = rotR(r);
-        return rotL(h);
-    }
-    return h;
-}
-
-// ===== [2] CHÈN VÀO VỊ TRÍ i (0 <= i <= số nút) =====
-Node* insert(Node* h, int i, int k) {
-    if (!h) return new Node(k);                                  
-    if (i <= S(h->left)) h->left  = insert(h->left, i, k);   
-    else                 h->right = insert(h->right, i - S(h->left) - 1, k);
-    return fixIns(h);                                          
-}
-bool insertAt(Node*& root, int i, int k) {
-    if (i < 0 || i > S(root)) return false;
-    root = insert(root, i, k);
-    root->red = false;                                  
-    return true;
-}
-bool pushFront(Node*& root, int k) { return insertAt(root, 0, k); }    
-bool pushBack (Node*& root, int k) { return insertAt(root, S(root), k); }  
-
-// ===== [3] XÓA Ở VỊ TRÍ i (0 <= i < số nút) =====
-Node* fixLeft(Node* h, bool& db) {            
-    Node* s = h->right;
-    if (isRed(s)) {                             
-        h = rotL(h);                          
-        h->left = fixLeft(h->left, db);   
-        upd(h);
-        return h;
-    }
-    if (!isRed(s->left) && !isRed(s->right)) {   
-        s->red = true;
-        if (h->red) { h->red = false; db = false; }  
-        else db = true;                              
-        upd(h);
-        return h;
-    }
-    if (!isRed(s->right)) h->right = rotR(s);  
-    h = rotL(h);                               
-    h->left->red = false;                      
-    h->right->red = false;                   
-    db = false;
-    return h;
-}
-Node* fixRight(Node* h, bool& db) {          
-    Node* s = h->left;
-    if (isRed(s)) {
-        h = rotR(h);
-        h->right = fixRight(h->right, db);
-        upd(h);
-        return h;
-    }
-    if (!isRed(s->left) && !isRed(s->right)) {
-        s->red = true;
-        if (h->red) { h->red = false; db = false; }
-        else db = true;
-        upd(h);
-        return h;
-    }
-    if (!isRed(s->left)) h->left = rotL(s);    
-    h = rotR(h);
-    h->right->red = false;
-    h->left->red = false;
-    db = false;
-    return h;
-}
-Node* erase(Node* h, int i, bool& db) {
-    int ls = S(h->left);
-    if (i < ls) {
-        h->left = erase(h->left, i, db);
-        if (db) return fixLeft(h, db);                          
-    } else if (i > ls) {
-        h->right = erase(h->right, i - ls - 1, db);
-        if (db) return fixRight(h, db);
-    } else if (!h->left || !h->right) {                         
-        Node* c = h->left ? h->left : h->right;
-        bool black = !h->red;
-        delete h;
-        db = false;
-        if (black) { if (isRed(c)) c->red = false; else db = true; }   
-        return c;                                               
-    } else {                                                
-        Node* s = h->right;
-        while (s->left) s = s->left;
-        h->key = s->key;
-        h->right = erase(h->right, 0, db);             
-        if (db) return fixRight(h, db);
-    }
-    upd(h);
-    return h;
-}
-bool eraseAt(Node*& root, int i) {
-    if (i < 0 || i >= S(root)) return false;
-    bool db = false;
-    root = erase(root, i, db);                                   
-    if (root) root->red = false;                           
-    return true;
-}
-bool popFront(Node*& root) { return eraseAt(root, 0); }
-bool popBack (Node*& root) { return eraseAt(root, S(root) - 1); }  // rỗng thì -1 -> false
-
-// ===== [4] TRUY CẬP PHẦN TỬ VỊ TRÍ i =====
-Node* at(Node* n, int i) {
-    if (i < 0 || i >= S(n)) return nullptr;
-    while (true) {
-        int ls = S(n->left);
-        if (i < ls)      n = n->left;
-        else if (i > ls) { i -= ls + 1; n = n->right; }
-        else return n;
-    }
-}
-
-// ===== [5] DUYỆT XUÔI / NGƯỢC =====
-void printForward(Node* n) {
-    if (!n) return;
-    printForward(n->left); cout << n->key << " "; printForward(n->right);
-}
-void printBackward(Node* n) {
-    if (!n) return;
-    printBackward(n->right); cout << n->key << " "; printBackward(n->left);
-}
-int height(Node* n) { return n ? 1 + max(height(n->left), height(n->right)) : 0; }   //kiểm tra độ cao
 
 int main() {
-    Node* root = nullptr;                                 // [0] cây rỗng
-    for (int x : {5, 3, 8, 1, 4}) pushBack(root, x);
-    printForward(root);  cout << "\n";                    // 5 3 8 1 4
-    pushFront(root, 9);                                   // 9 5 3 8 1 4
-    insertAt(root, 2, 7);                                 // 9 5 7 3 8 1 4
-    printForward(root);  cout << "\n";                    // 9 5 7 3 8 1 4
-    printBackward(root); cout << "\n";                    // 4 1 8 3 7 5 9
-    popFront(root);                                       // 5 7 3 8 1 4
-    popBack(root);                                        // 5 7 3 8 1
-    eraseAt(root, 2);                                     // 5 7 8 1
-    printForward(root);  cout << "\n";                    // 5 7 8 1
-    cout << at(root, 1)->key << "\n";                     // 7
-
-    clear(root);
-    for (int i = 1; i <= 1000; i++) pushBack(root, i);    // BST thường sẽ thành đường thẳng
-    cout << "cao = " << height(root) << "\n";             // <= 18 (không phải 1000)
-    clear(root);
+    Node* root = nullptr;
+    for (int x : {5, 3, 8, 1, 4}) pushBack(root, x);   // [1] khởi tạo (A: insert(root, x) trên BST thường)
+    walk(root, 0); cout << "\n";                        // 5 3 8 1 4
+    pushFront(root, 9);  walk(root, 0); cout << "\n";   // [2] 9 5 3 8 1 4
+    pushBack(root, 6);   walk(root, 0); cout << "\n";   // [3] 9 5 3 8 1 4 6
+    insert(root, 3, 7);  walk(root, 0); cout << "\n";   // [4] 9 5 3 7 8 1 4 6
+    cout << get(root, 3) << "\n";                       // [8] 7
+    walk(root, 1); cout << "\n";                        // [10] 6 4 1 8 7 3 5 9
+    popFront(root);      walk(root, 0); cout << "\n";   // [5] 5 3 7 8 1 4 6
+    popBack(root);       walk(root, 0); cout << "\n";   // [6] 5 3 7 8 1 4
+    erase(root, 2);      walk(root, 0); cout << "\n";   // [7] 5 3 8 1 4
 }
